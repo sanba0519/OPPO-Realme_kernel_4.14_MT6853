@@ -1321,29 +1321,37 @@ static int sk_getsockopt(struct sock *sk, int level, int optname,
 		if (len > sizeof(peercred))
 			len = sizeof(peercred);
 		cred_to_ucred(sk->sk_peer_pid, sk->sk_peer_cred, &peercred);
-		if (copy_to_user(optval, &peercred, len))
+		if (copy_to_sockptr(optval, &peercred, len))
 			return -EFAULT;
 		goto lenout;
 	}
 
 	case SO_PEERGROUPS:
 	{
-		int ret, n;
+		struct user_namespace *ns = current_user_ns();
+		const struct group_info *groups;
+		int i, n;
 
 		if (!sk->sk_peer_cred)
 			return -ENODATA;
 
-		n = sk->sk_peer_cred->group_info->ngroups;
+		groups = sk->sk_peer_cred->group_info;
+		n = groups->ngroups;
 		if (len < n * sizeof(gid_t)) {
 			len = n * sizeof(gid_t);
-			return put_user(len, optlen) ? -EFAULT : -ERANGE;
+			if (copy_to_sockptr(optlen, &len, sizeof(len)))
+				return -EFAULT;
+			return -ERANGE;
 		}
 		len = n * sizeof(gid_t);
 
-		ret = groups_to_user((gid_t __user *)optval,
-				     sk->sk_peer_cred->group_info);
-		if (ret)
-			return ret;
+		for (i = 0; i < n; i++) {
+			gid_t gid = from_kgid_munged(ns, groups->gid[i]);
+
+			if (copy_to_sockptr_offset(optval, i * sizeof(gid),
+						   &gid, sizeof(gid)))
+				return -EFAULT;
+		}
 		goto lenout;
 	}
 
