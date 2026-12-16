@@ -3379,7 +3379,6 @@ static ssize_t cgroup_pressure_write(struct kernfs_open_file *of, char *buf,
 {
 	struct psi_trigger *new;
 	struct cgroup *cgrp;
-	struct psi_group *psi;
 
 	cgrp = cgroup_kn_lock_live(of->kn, false);
 	if (!cgrp)
@@ -3389,7 +3388,7 @@ static ssize_t cgroup_pressure_write(struct kernfs_open_file *of, char *buf,
 	cgroup_kn_unlock(of->kn);
 
 	/* Allow only one trigger per file descriptor */
-	if (ctx->psi.trigger) {
+	if (of->priv) {
 		cgroup_put(cgrp);
 		return -EBUSY;
 	}
@@ -4956,7 +4955,7 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	cgrp->level = level;
 	ret = cgroup_bpf_inherit(cgrp);
 	if (ret)
-		goto out_idr_free;
+		goto out_kernfs_remove;
 
 	spin_lock_irq(&css_set_lock);
 	for (tcgrp = cgrp; tcgrp; tcgrp = cgroup_parent(tcgrp)) {
@@ -5946,21 +5945,32 @@ void cgroup_sk_alloc_disable(void)
 
 #endif
 
+/* Empty and net_prio/net_cls data slots don't hold a cgroup reference. */
+static struct cgroup *cgroup_sk_ref(struct sock_cgroup_data *skcd)
+{
+	unsigned long val = READ_ONCE(skcd->val);
+
+	return (val & 1) ? NULL : (struct cgroup *)val;
+}
+
 void cgroup_sk_alloc(struct sock_cgroup_data *skcd)
 {
-	if (cgroup_sk_alloc_disabled)
-		return;
+	struct cgroup *cgrp = cgroup_sk_ref(skcd);
 
 	/* Socket clone path */
-	if (skcd->val) {
+	if (cgrp) {
 		/*
 		 * We might be cloning a socket which is left in an empty
 		 * cgroup and the cgroup might have already been rmdir'd.
 		 * Don't use cgroup_get_live().
 		 */
-		cgroup_get(sock_cgroup_ptr(skcd));
+		cgroup_get(cgrp);
+		cgroup_bpf_get(cgrp);
 		return;
 	}
+
+	if (cgroup_sk_alloc_disabled || skcd->val)
+		return;
 
 	/* Don't associate the sock with unrelated interrupted task's cgroup. */
 	if (in_interrupt())
@@ -5983,27 +5993,11 @@ void cgroup_sk_alloc(struct sock_cgroup_data *skcd)
 	rcu_read_unlock();
 }
 
-void cgroup_sk_clone(struct sock_cgroup_data *skcd)
-{
-	/* Socket clone path */
-	if (skcd->val) {
-		if (skcd->no_refcnt)
-			return;
-		/*
-		 * We might be cloning a socket which is left in an empty
-		 * cgroup and the cgroup might have already been rmdir'd.
-		 * Don't use cgroup_get_live().
-		 */
-		cgroup_get(sock_cgroup_ptr(skcd));
-		cgroup_bpf_get(sock_cgroup_ptr(skcd));
-	}
-}
-
 void cgroup_sk_free(struct sock_cgroup_data *skcd)
 {
-	struct cgroup *cgrp = sock_cgroup_ptr(skcd);
+	struct cgroup *cgrp = cgroup_sk_ref(skcd);
 
-	if (skcd->no_refcnt)
+	if (!cgrp)
 		return;
 	cgroup_bpf_put(cgrp);
 	cgroup_put(cgrp);
