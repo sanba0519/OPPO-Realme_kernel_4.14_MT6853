@@ -631,7 +631,9 @@ int bpf_prog_test_run_skb(struct bpf_prog *prog, const union bpf_attr *kattr,
 		__skb_push(skb, ETH_HLEN);
 	if (is_direct_pkt_access)
 		bpf_compute_data_end(skb);
-	retval = bpf_test_run(prog, skb, repeat, &duration);
+	ret = bpf_test_run(prog, skb, repeat, &retval, &duration, false);
+	if (ret)
+		goto out;
 	if (!is_l2)
 		__skb_push(skb, ETH_HLEN);
 	size = skb->len;
