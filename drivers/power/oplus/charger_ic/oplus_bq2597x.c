@@ -281,6 +281,7 @@ struct bq2597x {
 
 static struct bq2597x *charger_ic = NULL;
 void bq2597x_dump_reg(void);
+static int bq2597x_enable_adc(struct bq2597x *bq, bool enable);
 
 /************************************************************************/
 static int __bq2597x_read_byte(struct bq2597x *bq, u8 reg, u8 *data) {
