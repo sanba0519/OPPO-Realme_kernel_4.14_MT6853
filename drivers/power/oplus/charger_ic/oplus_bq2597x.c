@@ -281,7 +281,6 @@ struct bq2597x {
 
 static struct bq2597x *charger_ic = NULL;
 void bq2597x_dump_reg(void);
-static int bq2597x_enable_adc(struct bq2597x *bq, bool enable);
 
 /************************************************************************/
 static int __bq2597x_read_byte(struct bq2597x *bq, u8 reg, u8 *data) {
@@ -567,89 +566,6 @@ static int bq2597x_check_charge_enabled(struct bq2597x *bq, bool *enabled) {
 		*enabled = !!(val & BQ2597X_CHG_EN_MASK);
 	return ret;
 }
-EXPORT_SYMBOL_GPL(bq2597x_check_charge_enabled);
-
-/* op_wlchg_policy.c 的 fastchg_err_check() 需要该函数；QCOM 版 op_wlchg/bq2597x_charger.c
- * 在 MT6853 上不再编译，因此在此提供基于 alarm/fault 寄存器状态的实现。 */
-bool bq2597x_charge_status_is_ok(struct bq2597x *bq)
-{
-	if (bq == NULL) {
-		bq_err("bq2597x is not ready\n");
-		return true;
-	}
-
-	if (bq->prev_alarm) {
-		bq_err("bq2597x charge alarm\n");
-		bq->prev_alarm = 0;
-	}
-	if (bq->prev_fault) {
-		bq_err("bq2597x charge fault\n");
-		bq->prev_fault = 0;
-		return false;
-	}
-
-	return true;
-}
-EXPORT_SYMBOL_GPL(bq2597x_charge_status_is_ok);
-
-/* 以下两个符号由 op_wlchg_policy.c 使用，原由 QCOM 版 bq2597x_charger.c 提供；
- * MT6853 不再编译 QCOM 版，改为在此基于 charger_ic 的 charger_ic 全局指针实现。 */
-int bq2597x_enable_charge_pump(bool enable)
-{
-	struct bq2597x *bq = charger_ic;
-	int ret;
-
-	if (bq == NULL) {
-		pr_err("bq2597x is null\n");
-		return -ENODEV;
-	}
-
-	bq_err("%s 2nd charge pump\n", enable ? "enable" : "disable");
-
-	ret = bq2597x_enable_adc(bq, enable);
-	if (ret) {
-		bq_err("adc %s err.\n", enable ? "enable" : "disable");
-		return ret;
-	}
-
-	ret = bq2597x_check_charge_enabled(bq, &bq->charge_enabled);
-	if (bq->charge_enabled == enable) {
-		bq_err("bq2597x is already %s.\n",
-		       enable ? "enabled" : "disabled");
-		return 0;
-	}
-
-	ret = bq2597x_enable_charge(bq, enable);
-	if (ret) {
-		bq_err("%s bq err.\n", enable ? "enable" : "disable");
-		return ret;
-	}
-
-	return 0;
-}
-EXPORT_SYMBOL_GPL(bq2597x_enable_charge_pump);
-
-int bq2597x_ftm_test(struct bq2597x *bq)
-{
-	int ret;
-	u8 val;
-
-	if (bq == NULL) {
-		pr_err("[FTM_TEST]bq2597x is not ready\n");
-		return BIT(2);
-	}
-
-	ret = bq2597x_read_byte(bq, BQ2597X_REG_0C, &val);
-	if (ret) {
-		bq_err("[FTM_TEST]bq2597x read 0x%02x err, rc=%d\n", BQ2597X_REG_0C, ret);
-		ret = BIT(2);
-	} else {
-		bq_info("[FTM_TEST]bq2597x 0x%02x=0x%02x\n", BQ2597X_REG_0C, val);
-	}
-
-	return ret;
-}
-EXPORT_SYMBOL_GPL(bq2597x_ftm_test);
 
 int bq2597x_reset_cp(struct bq2597x *bq) {
 	int ret;
@@ -2486,10 +2402,10 @@ static int bq2597x_charger_probe(struct i2c_client *client,
 	int ret;
 	int rc;
 
-	bq_err("bq2597x_charger_probe------------resume dump\n");
 	bq = devm_kzalloc(&client->dev, sizeof(struct bq2597x), GFP_KERNEL);
 	if (!bq)
 		return -ENOMEM;
+	bq_err("bq2597x_charger_probe------------resume dump\n");
 
 	bq->dev = &client->dev;
 
