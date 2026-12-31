@@ -2402,10 +2402,10 @@ static int bq2597x_charger_probe(struct i2c_client *client,
 	int ret;
 	int rc;
 
-	bq_err("bq2597x_charger_probe------------resume dump\n");
 	bq = devm_kzalloc(&client->dev, sizeof(struct bq2597x), GFP_KERNEL);
 	if (!bq)
 		return -ENOMEM;
+	bq_err("bq2597x_charger_probe------------resume dump\n");
 
 	bq->dev = &client->dev;
 
