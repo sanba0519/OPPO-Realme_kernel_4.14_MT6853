@@ -412,9 +412,9 @@ jobs:
             echo "❌ DroidSpace"
           fi
           if [ "${{ github.event.inputs.SUSFS }}" = "true" ]; then
-            echo "✅ SUSFS-V2.2.0"
+            echo "✅ SUSFS-V2.4.0"
           else
-            echo "❌ SUSFS-V2.2.0"
+            echo "❌ SUSFS-V2.4.0"
           fi
           echo "✅ NoMount"
           echo "</pre>"
